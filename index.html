@@ -15,8 +15,8 @@ body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 -apple-system,s
 main{max-width:480px;margin:0 auto;padding:16px}
 .big{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:700}
 .lbl{font-size:13px;color:var(--muted)}
-.cards{display:flex;gap:10px;margin-bottom:14px}
-.cnt{flex:1;background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px 14px}
+.cards{display:flex;gap:8px;margin-bottom:14px}
+.cnt{flex:1;min-width:0;background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px 14px}
 .cnt.on{border:2px solid var(--ac);padding:11px 13px;background:var(--acbg);box-shadow:0 0 16px rgba(57,255,136,.28)}
 .cnt .n{font-size:44px;line-height:1}
 .box{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px}
@@ -50,6 +50,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--ac);outline-off
   <div class="cards">
     <div class="cnt" id="cPush"><div class="lbl">Push</div><div class="n big" id="nPush">0</div><div class="lbl" id="tPush">&nbsp;</div></div>
     <div class="cnt" id="cPull"><div class="lbl">Pull</div><div class="n big" id="nPull">0</div><div class="lbl" id="tPull">&nbsp;</div></div>
+    <div class="cnt" id="cLeg"><div class="lbl">Leg</div><div class="n big" id="nLeg">0</div><div class="lbl" id="tLeg">&nbsp;</div></div>
   </div>
   <div class="box" id="today"></div>
   <button class="tog" id="ebtn"><span>Übungen anpassen</span><span>✎</span></button>
@@ -62,15 +63,20 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--ac);outline-off
 const KEY='calisthenics-v1';
 const LAST=[['over','Drüber','↑','up'],['same','Gleich','=','eq'],['under','Drunter','↓','dn']];
 let S;
+const TYPES=['push','pull','legs'];
+const LEGS=['Kniebeugen','Bulgarian Split Squats','Glute Bridges','Wadenheben','Beinheben'];
 function fresh(){
-  const names={},plans={push:[],pull:[]};let c=0;
+  const names={},plans={push:[],pull:[],legs:[]};let c=0;
   const mk=(t,n)=>{const id='e'+(++c);names[id]=n;plans[t].push({id})};
   ['Liegestütze','Dips','Pike Push-ups','Diamond Push-ups'].forEach(n=>mk('push',n));
   ['Klimmzüge','Australian Rows','Chin-ups','Negative Klimmzüge'].forEach(n=>mk('pull',n));
+  LEGS.forEach(n=>mk('legs',n));
   return{idc:c,names,retired:{},plans,sessions:[]};
 }
 try{S=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){S=null}
+function migrate(x){if(x&&x.plans&&!x.plans.legs){x.plans.legs=[];LEGS.forEach(n=>{const id='e'+(++x.idc);x.names[id]=n;x.plans.legs.push({id})})}return x}
 if(!S||!S.plans)S=fresh();
+migrate(S);
 let DB=null,UID=null;
 const DOC=()=>DB.doc('data/users/'+UID+'/app');
 function status(t){const e=document.getElementById('stat');if(e)e.textContent=t}
@@ -79,12 +85,12 @@ function push(){
   DOC().set({json:JSON.stringify(S)}).then(()=>status('Gespeichert, auch in der Cloud')).catch(()=>status('Nur auf diesem Gerät gespeichert'));
 }
 const save=()=>{S.savedAt=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}push()};
-const vals={push:[],pull:[]};
+const vals={push:[],pull:[],legs:[]};
 let histOpen=false,editOpen=false;const openIds={};
 const $=id=>document.getElementById(id);
 const count=t=>S.sessions.filter(s=>s.type===t).length;
-const nextType=()=>count('push')<=count('pull')?'push':'pull';
-const label=t=>t==='push'?'Push':'Pull';
+const nextType=()=>{const n=S.sessions.length;if(!n)return 'push';const i=TYPES.indexOf(S.sessions[n-1].type);return TYPES[(i+1)%TYPES.length]};
+const label=t=>({push:'Push',pull:'Pull',legs:'Leg'})[t];
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
 const fmt=d=>new Date(d).toLocaleDateString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit'});
 const hasHist=id=>S.sessions.some(s=>s.ex.some(e=>e.id===id));
@@ -95,8 +101,8 @@ function read(){const t=nextType();S.plans[t].forEach((_,i)=>{const r=$('r'+i);i
 
 function counters(){
   const nt=nextType();
-  $('nPush').textContent=count('push');$('nPull').textContent=count('pull');
-  ['push','pull'].forEach(t=>{
+  TYPES.forEach(t=>{
+    $('n'+label(t)).textContent=count(t);
     $('c'+label(t)).classList.toggle('on',t===nt);
     $('t'+label(t)).innerHTML=t===nt?'als Nächstes':'&nbsp;';
   });
@@ -135,7 +141,7 @@ function finish(){
 function edit(){
   const box=$('edit');box.hidden=!editOpen;if(!editOpen)return;
   let h='<div class="lbl">Wenn du eine Übung änderst, bleibt alles davor im Verlauf als alte Übung markiert.</div>';
-  ['push','pull'].forEach(t=>{
+  TYPES.forEach(t=>{
     h+='<h3>'+label(t)+' Day</h3>';
     S.plans[t].forEach((p,i)=>{h+='<div class="row"><input type="text" data-t="'+t+'" data-i="'+i+'" value="'+esc(S.names[p.id])+'" aria-label="Name Übung '+(i+1)+'"><button data-del="'+t+'" data-i="'+i+'" aria-label="Übung entfernen">🗑</button></div>'});
     h+='<button data-add="'+t+'" style="width:100%">+ Übung hinzufügen</button>';
@@ -189,7 +195,7 @@ status('Speicherung: nur auf diesem Gerät');
   DB=db;UID=id;
   const snap=await DOC().get();
   if(snap.exists){
-    const r=JSON.parse(snap.data().json);
+    const r=migrate(JSON.parse(snap.data().json));
     if(r&&r.plans&&(r.savedAt||0)>(S.savedAt||0)){S=r;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}all()}
     else if((S.savedAt||0)>(r&&r.savedAt||0))push();
   }else if(S.sessions.length)push();
